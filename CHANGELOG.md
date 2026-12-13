@@ -5,6 +5,14 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### macOS: a locked screen is reported instead of looking idle
+
+macOS still draws the consent windows on a locked screen and refuses
+accessibility reads of other apps, so the engine saw nothing and the prompts
+stacked. A locked screen now logs one ERROR naming how many consent-sized
+windows are waiting, logs again only when that count changes, and resumes on
+the first sweep after unlock. The process stays up.
+
 ## 1.6.2 - 2026-10-29
 
 The concurrent relay now drains buffered startup events without treating a
