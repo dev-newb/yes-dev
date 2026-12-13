@@ -5,6 +5,17 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### Linux: an AT-SPI engine
+
+`watcher_linux.py` approves the prompt on X11 through AT-SPI's `press` action,
+with no pointer movement or focus change. It has no tray. It writes `[ACTION]`
+only after the alert goes defunct, waits out Chromium's 500 ms input guard,
+holds a single-instance lock, and pauses for a minute past 60 approvals a
+minute. Chrome must run with `--force-renderer-accessibility=basic`. Measured
+on Chrome 159 (Ubuntu 26.04, XFCE): 3, 5 and 8 parallel clients each connected
+in about 0.8 s, with exactly one approval logged per client. Setup is in
+[docs/linux.md](docs/linux.md).
+
 ## 1.6.2 - 2026-10-29
 
 The concurrent relay now drains buffered startup events without treating a

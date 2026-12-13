@@ -627,3 +627,20 @@ records Chrome 154.0.8037.97; the earlier relay and pool-only runs recorded
 product strings per connection. These are not day-long endurance results or a
 claim that system libraries allocate no memory. The user accepted the completed
 validation as sufficient on 2026-10-02 and explicitly declined a full-day trial.
+
+# Linux
+
+`tests/linux/live-consent.sh` checks `watcher_linux.py` against the real
+desktop Chrome. Run it inside the X session (or with that session's `DISPLAY`
+and `DBUS_SESSION_BUS_ADDRESS` exported), with Chrome started with
+`--force-renderer-accessibility=basic` and remote debugging on:
+
+```bash
+sh tests/linux/live-consent.sh 3
+```
+
+It starts the engine on a throwaway state directory, opens N parallel CDP
+connections, and passes only when every client connects, the log has exactly
+one `[ACTION]` per client, and a second engine is refused by the lock. Recorded
+on Ubuntu 26.04, XFCE, Chrome 159: 3, 5 and 8 clients each passed, with clients
+connecting in about 0.8 s. It needs Node 22+ for the built-in `WebSocket`.
