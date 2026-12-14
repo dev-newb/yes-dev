@@ -7,6 +7,9 @@ pystray>=0.19; sys_platform == "win32"
 
 # macOS: the status bar, and the Accessibility engine and NSWindow overlay.
 rumps>=0.4; sys_platform == "darwin"
+# PyObjC 11 retains Python allocations on repeated Cocoa calls in both idle loops.
+# Python 3.9 resolves to 10.3.2, newer interpreters can use 12+.
+pyobjc-core!=11.*; sys_platform == "darwin"
 pyobjc-framework-Cocoa>=9.0; sys_platform == "darwin"
 pyobjc-framework-ApplicationServices>=9.0; sys_platform == "darwin"
 # Keyboard-only: CGEventPostToPid delivers keystrokes without moving the pointer.
