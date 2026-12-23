@@ -151,7 +151,7 @@ approval: `YesDev.exe --check-runtime` checks imports without starting the tray.
 
 Yes, Dev handles the consent-based connection mode enabled through
 `chrome://inspect/#remote-debugging`. Command-line remote debugging is a
-different mode. Windows v1.5.0 matches English and Simplified Chinese dialogs;
+different mode. Both platforms match English and Simplified Chinese dialogs;
 other languages or changed browser titles can need code changes. A prompt that
 fails title matching may not appear in the approval log.
 
