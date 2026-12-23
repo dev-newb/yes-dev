@@ -97,8 +97,12 @@ EDGE_BUNDLES = ("com.microsoft.edgemac", "com.microsoft.edgemac.beta")
 # is not fussiness: web pages carry their own "Allow" buttons (permission chips,
 # ad blockers) and a loose match clicks them; it also keeps us off "Turn off in
 # settings", which disables the whole feature.
-DIALOG_PATTERN = re.compile(r"^allow remote debugging\??$", re.I)
-APPROVE_PATTERN = re.compile(r"^(allow|approve)$", re.I)
+# Chromium's Simplified Chinese titles: Edge asks "是否允许远程调试?" and Chrome
+# asks "要允许远程调试吗？". The approve button is "允许". The Windows build
+# already matches both (watcher_supervisor.py, watcher.ps1); this is parity.
+DIALOG_PATTERN = re.compile(
+    r"^(?:allow remote debugging|(?:是否)?(?:要)?允许远程调试(?:吗)?)\s*[?？]?$", re.I)
+APPROVE_PATTERN = re.compile(r"^(allow|approve|允许)$", re.I)
 
 
 def _is_consent_host(title: str, has_heading: bool, is_dialog: bool) -> bool:
@@ -123,6 +127,14 @@ def _is_consent_host(title: str, has_heading: bool, is_dialog: bool) -> bool:
 
 # ponytail: title-vs-heading decision only. A live sheet still needs Chrome.
 assert _is_consent_host("Allow remote debugging?", False, True)
+assert _is_consent_host("是否允许远程调试?", False, True)
+assert _is_consent_host("是否允许远程调试？", False, True)
+assert _is_consent_host("要允许远程调试吗？", False, True)
+assert not _is_consent_host("不允许远程调试", False, True)
+assert not _is_consent_host("关闭远程调试", False, True)
+assert APPROVE_PATTERN.match("允许")
+assert not APPROVE_PATTERN.match("不允许")
+assert not APPROVE_PATTERN.match("在“设置”中关闭")
 assert _is_consent_host("", True, True)
 assert not _is_consent_host("", False, True)
 assert not _is_consent_host("GitHub", True, True)
