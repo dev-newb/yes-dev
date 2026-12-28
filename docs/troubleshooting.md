@@ -83,7 +83,7 @@ controls or relay logs.
 
 ## Windows relay does not connect
 
-- Use v1.6.2 for concurrent Chrome and Edge sharing. Version 1.6.0 has the older
+- Use v1.6.3 for concurrent Chrome and Edge sharing. Version 1.6.0 has the older
   sequential Chrome relay. [Download and update](windows.md#update-or-switch-installations).
 - Enable **On** and **Options > Keep one Chrome connection open**. Pause and
   Observe only stop the relay.

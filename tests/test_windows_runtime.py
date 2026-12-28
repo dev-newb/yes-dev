@@ -16,7 +16,30 @@ from unittest.mock import Mock, patch
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
-from windows_runtime import Native, independent, read_json
+from windows_runtime import Native, Session, independent, read_json
+
+
+class HeartbeatTests(unittest.TestCase):
+    def test_recovers_when_state_and_error_log_are_both_unwritable(self):
+        from threading import Lock
+
+        session = Session.__new__(Session)
+        session.lock = Lock()
+        session.state = {}
+        session.stop = Mock()
+        session.stop.wait.side_effect = [False, False, True]
+        session.stderr_file = Mock()
+        session.stderr_file.write.side_effect = OSError(28, "disk full")
+        saved = []
+
+        def save():
+            if not session.stderr_file.write.called:
+                raise OSError(28, "disk full")
+            saved.append(session.state["last_heartbeat"])
+
+        session.save = save
+        session.heartbeat()
+        self.assertEqual(len(saved), 1)
 
 
 class LaunchPolicyTests(unittest.TestCase):
