@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from test_cdp_relay_hold import HeldRelayFixture
 import test_cdp_relay_hold
+import cdp_multiplex
 from cdp_multiplex import Client, MultiplexRelay
 from websockets.exceptions import ConnectionClosed
 
@@ -197,6 +198,73 @@ class MultiplexTests(HeldRelayFixture):
         self.assertEqual(reply["id"], 256)
         self.assertIn("error", reply)
         self.assertIn("result", await self.call(b, "Test.echo"))
+
+    async def attach(self, ws):
+        return (await self.call(ws, "Target.attachToTarget", {"targetId": "page", "flatten": True}))["result"]["sessionId"]
+
+    async def stall(self, ws, count, session=None):
+        for number in range(count):
+            message = dict(id=10_000 + number, method="Test.stall")
+            if session:
+                message["sessionId"] = session
+            await ws.send(json.dumps(message))
+
+    async def emit(self, method, session, **params):
+        await self.chrome.sockets[0].send(json.dumps(dict(method=method, sessionId=session, params=params)))
+
+    async def test_closed_tabs_do_not_use_up_the_call_budget(self):
+        # A real browser never answers calls that were open when a tab closed.
+        a, b = await self.client(), await self.client()
+        self.chrome.ignore = lambda m, p: m == "Test.stall"
+        other = await self.attach(b)
+        await self.stall(b, 5, other)
+        for _ in range(3):
+            session = await self.attach(a)
+            root = self.relay.owners[session].root
+            await self.stall(a, 200, session)
+            await self.eventually(lambda: len(self.relay.pending) == 205)
+            await self.emit("Target.detachedFromTarget", root, sessionId=session)
+            self.assertEqual(json.loads(await asyncio.wait_for(a.recv(), 2))["method"], "Target.detachedFromTarget")
+            self.assertEqual(len(self.relay.pending), 5)
+            self.assertNotIn(session, self.relay.owners)
+        self.assertIn("result", await self.call(a, "Test.echo"))
+        self.assertIn(other, self.relay.owners)
+
+    async def test_ending_a_session_ends_the_sessions_attached_through_it(self):
+        a = await self.client()
+        self.chrome.ignore = lambda m, p: m == "Test.stall"
+        page, kept = await self.attach(a), await self.attach(a)
+        root = self.relay.owners[page].root
+        for parent, child in ((root, page), (page, "frame"), ("frame", "worker")):
+            await self.emit("Target.attachedToTarget", parent, sessionId=child, targetInfo={})
+            await asyncio.wait_for(a.recv(), 2)
+        await self.stall(a, 3, "worker")
+        await self.stall(a, 2, kept)
+        await self.eventually(lambda: len(self.relay.pending) == 5)
+        await self.emit("Target.detachedFromTarget", root, sessionId=page)
+        await asyncio.wait_for(a.recv(), 2)
+        self.assertEqual(set(self.relay.owners), {root, kept})
+        self.assertFalse(self.relay.parents)
+        self.assertEqual(len(self.relay.pending), 2)
+
+    async def test_stale_calls_are_failed_only_at_the_limit(self):
+        a, b = await self.client(), await self.client()
+        await self.call(b, "Test.echo")
+        self.chrome.ignore = lambda m, p: m in ("Test.stall", "Target.createBrowserContext")
+        await b.send(json.dumps(dict(id=1, method="Test.stall")))
+        await a.send(json.dumps(dict(id=1, method="Target.createBrowserContext")))
+        await self.stall(a, 255)
+        await self.eventually(lambda: len(self.relay.pending) == 257)
+        with patch.object(cdp_multiplex, "STALE_CALL_S", 0):
+            await a.send(json.dumps(dict(id=7, method="Test.echo")))
+            replies = [json.loads(await asyncio.wait_for(a.recv(), 2)) for _ in range(256)]
+        self.assertEqual([r["id"] for r in replies], [*range(10_000, 10_255), 7])
+        self.assertTrue(all("did not answer" in r["error"]["message"] for r in replies[:-1]))
+        self.assertIn("result", replies[-1])
+        # The context call may still name a context, and B is not at its limit.
+        self.assertEqual({call[2] for call in self.relay.pending.values()},
+                         {"Target.createBrowserContext", "Test.stall"})
+        self.assertEqual(len(self.relay.pending), 2)
 
     async def test_disconnect_at_full_global_call_budget_keeps_other_clients(self):
         clients = [await self.client() for _ in range(16)]

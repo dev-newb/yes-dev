@@ -9,11 +9,15 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 import json
+import time
 
 from websockets.exceptions import ConnectionClosed
 from websockets.protocol import State
 
 from cdp_relay import LOGGER, MAX_MESSAGE, MAX_PENDING_CALLS, Relay, read_endpoint
+
+MAX_CLIENT_CALLS = 256   # unanswered calls one client may have
+STALE_CALL_S = 180.0     # at that limit, give up on calls unanswered for this long
 
 
 @dataclass(eq=False)
@@ -35,6 +39,7 @@ class MultiplexRelay(Relay):
         self.lock = asyncio.Lock()
         self.pending = {}
         self.owners = {}
+        self.parents = {}      # child session -> the session it was attached through
         self.next_id = 0
         self.stopping = False
         self.opening = None
@@ -72,7 +77,7 @@ class MultiplexRelay(Relay):
             original = {key: original[key] for key in ("id", "sessionId") if key in original}
         future = asyncio.get_running_loop().create_future() if client is None else None
         disposed_context = params.get("browserContextId") if method == "Target.disposeBrowserContext" else None
-        self.pending[wire_id] = (client, original, method, future, disposed_context)
+        self.pending[wire_id] = (client, original, method, future, disposed_context, time.monotonic())
         message = dict(id=wire_id, method=method, params=params)
         if session:
             message["sessionId"] = session
@@ -122,7 +127,7 @@ class MultiplexRelay(Relay):
                     pending = self.pending.pop(message["id"], None)
                     if pending is None:
                         continue
-                    client, original, method, future, disposed_context = pending
+                    client, original, method, future, disposed_context, _ = pending
                     if future is not None:
                         if not future.done():
                             future.set_result(message)
@@ -145,8 +150,9 @@ class MultiplexRelay(Relay):
                     child = params.get("sessionId")
                     if message.get("method") == "Target.attachedToTarget" and child:
                         self.owners[child] = owner
+                        self.parents[child] = session
                     elif message.get("method") == "Target.detachedFromTarget" and child:
-                        self.owners.pop(child, None)
+                        self.end_session(child)
                     if session == owner.root:
                         message.pop("sessionId", None)
                 if owner is not None:
@@ -164,12 +170,45 @@ class MultiplexRelay(Relay):
             for client in set(self.owners.values()):
                 client.active = False
                 client.ws.transport.abort()
-            for _, _, _, future, _ in self.pending.values():
+            for _, _, _, future, *_ in self.pending.values():
                 if future is not None and not future.done():
                     future.set_exception(RuntimeError("Browser connection ended"))
             self.pending.clear()
             self.owners.clear()
+            self.parents.clear()
             self.status(held=False, held_state="disconnected")
+
+    def end_session(self, session):
+        """Forget a detached session, its children, and the calls they still had open.
+
+        The browser never answers a call whose session ended first, for example
+        when its tab closes. Kept, those calls would use up the client's budget.
+        """
+        ended = {session}
+        while children := {child for child, parent in self.parents.items() if parent in ended} - ended:
+            ended |= children
+        for child in ended:
+            self.owners.pop(child, None)
+            self.parents.pop(child, None)
+        self.pending = {wire_id: call for wire_id, call in self.pending.items()
+                        if call[1] is None or call[1].get("sessionId") not in ended}
+
+    def expire_calls(self, client):
+        """Fail this client's calls that a live session left unanswered for too long.
+
+        Target calls stay: a late reply to one can carry a session or context ID
+        that must still be assigned to its owner.
+        """
+        cutoff = time.monotonic() - STALE_CALL_S
+        for wire_id, call in list(self.pending.items()):
+            owner, original, method, _, _, sent = call
+            if owner is client and sent <= cutoff and not method.startswith("Target."):
+                del self.pending[wire_id]
+                self.enqueue(client, {**original, "error": dict(
+                    code=-32000, message="The browser did not answer this call")})
+
+    def outstanding(self, client):
+        return sum(call[0] is client for call in self.pending.values())
 
     def policy_error(self, client, message):
         method, params = message["method"], message.get("params", {})
@@ -216,9 +255,10 @@ class MultiplexRelay(Relay):
             await client.ws.close(1008, "Expected a CDP command object")
             return
         error = self.policy_error(client, message)
-        outstanding = sum(p[0] is client for p in self.pending.values())
-        if outstanding >= 256:
-            error = "Too many pending calls for this client"
+        if self.outstanding(client) >= MAX_CLIENT_CALLS:
+            self.expire_calls(client)
+            if self.outstanding(client) >= MAX_CLIENT_CALLS:
+                error = "Too many pending calls for this client"
         if error:
             reply = dict(id=message["id"], error=dict(code=-32000, message=error))
             if "sessionId" in message:
@@ -255,6 +295,7 @@ class MultiplexRelay(Relay):
             await self.retire()
         finally:
             self.owners = {session: owner for session, owner in self.owners.items() if owner is not client}
+            self.parents = {session: parent for session, parent in self.parents.items() if session in self.owners}
 
     async def handle(self, downstream):
         if self.stopping or len(self.clients) >= self.max_clients:

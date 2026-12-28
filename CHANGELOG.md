@@ -5,6 +5,13 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### Windows: closed tabs no longer block a shared connection
+
+Calls left open by closed tabs counted against a client's limit forever, which
+could end in "Too many pending calls for this client" for every command. They are
+now dropped when the tab closes, and calls stuck for over three minutes no longer
+block new ones.
+
 ## 1.6.3 - 2026-12-28
 
 ### Windows approval and status recovery
