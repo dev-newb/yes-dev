@@ -221,13 +221,22 @@ class Session:
                        last_heartbeat=old.get("last_heartbeat"))
 
     def heartbeat(self):
+        reported = False
         while not self.stop.wait(5):
             try:
                 with self.lock:
                     self.state["last_heartbeat"] = timestamp()
                     self.save()
+                reported = False
             except OSError:
-                traceback.print_exc(file=self.stderr_file)
+                # State and stderr share a volume. Keep retrying even when
+                # the error report itself cannot be written.
+                if not reported:
+                    try:
+                        traceback.print_exc(file=self.stderr_file)
+                        reported = True
+                    except OSError:
+                        pass
 
     def ready(self):
         with self.lock:
