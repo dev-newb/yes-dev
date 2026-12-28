@@ -4,7 +4,7 @@
 
 ## Portable app
 
-Download [YesDev-1.6.2-windows-x64.zip](https://github.com/dev-newb/yes-dev/releases/download/v1.6.2/YesDev-1.6.2-windows-x64.zip)
+Download [YesDev-1.6.3-windows-x64.zip](https://github.com/dev-newb/yes-dev/releases/download/v1.6.3/YesDev-1.6.3-windows-x64.zip)
 and extract the whole folder to a permanent location. Open `YesDev.exe`.
 Keep `app` and `runtime` beside the launcher. Python, Tcl/Tk, and the app
 dependencies are included. No Python or pip installation is needed.
@@ -12,7 +12,7 @@ dependencies are included. No Python or pip installation is needed.
 The package requires Windows 10/11 x64, the normal desktop Explorer shell,
 Windows PowerShell 5.1, and .NET Framework 4.x. The launcher is unsigned.
 Normal use does not require administrator rights. You can compare the ZIP
-against the release's [SHA256SUMS.txt](https://github.com/dev-newb/yes-dev/releases/download/v1.6.2/SHA256SUMS.txt).
+against the release's [SHA256SUMS.txt](https://github.com/dev-newb/yes-dev/releases/download/v1.6.3/SHA256SUMS.txt).
 The included manifest identifies the source commit and payload files.
 
 Right-click the tray icon and enable **Start at login** if wanted. It creates
@@ -42,7 +42,7 @@ app is running does not make it load the new code.
 ## Source installation
 
 Use a real Windows Python 3.9+ interpreter and Windows PowerShell 5.1. Download
-the [v1.6.2 source ZIP](https://github.com/dev-newb/yes-dev/releases/download/v1.6.2/YesDev-1.6.2-source.zip)
+the [v1.6.3 source ZIP](https://github.com/dev-newb/yes-dev/releases/download/v1.6.3/YesDev-1.6.3-source.zip)
 or clone the repository, then run these commands from the source folder.
 
 ```powershell
@@ -57,7 +57,7 @@ the old source files; it does not require deleting the user data folder.
 
 ## Share one connection per browser
 
-Version 1.6.2 includes independent Chrome and Edge relays. Several clients can
+Version 1.6.3 includes independent Chrome and Edge relays. Several clients can
 share each browser's upstream connection at the same time.
 
 1. Enable remote debugging at `chrome://inspect/#remote-debugging` or
@@ -101,7 +101,7 @@ For a portable-runtime check that does not start the tray or approve anything:
 Read `runtime-check.json` beside the launcher. Keep that check separate from
 approval testing; successful imports do not prove a browser connection.
 
-Version 1.6.2 supports English and Simplified Chinese consent titles and Allow
+Version 1.6.3 supports English and Simplified Chinese consent titles and Allow
 labels, and includes the optional Windows relay described above.
 
 Cloud notices use the primary monitor and have limited multi-monitor/DPI test
