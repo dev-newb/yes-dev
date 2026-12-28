@@ -1,4 +1,4 @@
-"""Check real tray speed actions without starting a tray or watcher."""
+"""Check real tray menu choices without starting a tray or watcher."""
 import importlib.machinery
 import importlib.util
 import json
@@ -51,6 +51,29 @@ class SpeedMenuTests(unittest.TestCase):
                         arguments = launch.call_args.args[0]
                         self.assertEqual(arguments[arguments.index("-IntervalMs") + 1], str(interval))
                         self.assertIn("-Observe", arguments)
+
+    def test_every_other_choice_saves_its_own_value(self):
+        module = self.module
+        menus = (("Stay on for", "arm_minutes", module.ARM_CHOICES),
+                 ("Approve notice", "notify_style", module.NOTIFY_CHOICES),
+                 ("Pause on burst", "burst_limit", module.BURST_CHOICES),
+                 ("Pause on burst", "burst_action", module.BURST_ACTIONS))
+        with tempfile.TemporaryDirectory(prefix="yesdev-choice-menu-") as folder:
+            root = Path(folder)
+            with patch.multiple(module, DATA_DIR=root, CONFIG_PATH=root / "config.json",
+                                LOG_PATH=root / "watcher.log", TRAY_LOG=root / "tray.log"):
+                app = module.YesDev()
+                menu = app.build_menu()
+                for title, key, choices in menus:
+                    items = {item.text: item for item in
+                             next(item for item in menu.items if item.text == title).submenu.items}
+                    for label, value in choices:
+                        with self.subTest(menu=title, choice=label):
+                            items[label](None)
+                            self.assertEqual(app.cfg[key], value)
+                            saved = json.loads(module.CONFIG_PATH.read_text(encoding="utf-8"))
+                            self.assertEqual(saved[key], value)
+                            self.assertEqual([name for name, _ in choices if items[name].checked], [label])
 
 
 if __name__ == "__main__":
