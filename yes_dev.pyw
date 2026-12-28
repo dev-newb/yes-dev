@@ -644,7 +644,7 @@ class YesDev:
               checked=lambda _: self.autostart_on()),
             M.SEPARATOR,
             I("Stay on for", M(*[
-                I(label, lambda _, v=val: self.set_value("arm_minutes", v)(),
+                I(label, self.set_value("arm_minutes", val),
                   checked=lambda _, v=val: self.cfg["arm_minutes"] == v, radio=True)
                 for label, val in ARM_CHOICES
             ])),
@@ -654,16 +654,16 @@ class YesDev:
                 for label, val in POLL_CHOICES
             ])),
             I("Approve notice", M(*[
-                I(label, lambda _, v=val: self.set_value("notify_style", v)(),
+                I(label, self.set_value("notify_style", val),
                   checked=lambda _, v=val: self.cfg["notify_style"] == v, radio=True)
                 for label, val in NOTIFY_CHOICES
             ])),
             I("Pause on burst", M(
-                *[I(label, lambda _, v=val: self.set_value("burst_limit", v)(),
+                *[I(label, self.set_value("burst_limit", val),
                     checked=lambda _, v=val: self.cfg["burst_limit"] == v, radio=True)
                   for label, val in BURST_CHOICES],
                 M.SEPARATOR,
-                *[I(label, lambda _, v=val: self.set_value("burst_action", v)(),
+                *[I(label, self.set_value("burst_action", val),
                     checked=lambda _, v=val: self.cfg["burst_action"] == v,
                     radio=True, enabled=lambda _: bool(self.cfg["burst_limit"]))
                   for label, val in BURST_ACTIONS],

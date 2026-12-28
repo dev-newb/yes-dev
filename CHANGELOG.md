@@ -5,6 +5,14 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### Windows: tray menu choices no longer prevent settings from saving
+
+Picking a choice under **Stay on for**, **Approve notice**, or **Pause on burst**
+stored the menu item itself instead of its value, because pystray passes the item
+to any callback that takes two arguments. The choice had no effect or raised an
+error, and no later setting could be saved until restart. 1.5.0 fixed the same
+fault in the Speed menu only. The tests now pick every choice in all four menus.
+
 ## 1.6.2 - 2026-10-29
 
 The concurrent relay now drains buffered startup events without treating a

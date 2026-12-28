@@ -94,7 +94,8 @@ python -m unittest discover -s tests -p test_speed_menu.py -v
 ```
 
 This test calls the real pystray menu items and checks integer values, saved
-config, check marks, restart requests, and watcher arguments. It uses a temporary
+config, check marks, restart requests, and watcher arguments. It also picks every
+choice under Stay on for, Approve notice, and Pause on burst. It uses a temporary
 config and mocks process creation, so it does not start a tray or watcher.
 
 The main Windows test runner also runs the supervisor scheduler tests and a
