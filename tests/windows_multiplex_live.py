@@ -59,6 +59,20 @@ async def check_browser(args, browser, relay, focus):
         await eventually(lambda: len(relay.clients) == 2)
         assert (await b.call("Runtime.evaluate", {"expression": "7*6"}, sb))["result"]["value"] == 42
         checks.append("disconnect disposes owned context and preserves other page session")
+        # A browser never answers calls that were open when their tab closed.
+        # More of them than one client may have open must not lock it out.
+        for _ in range(3):
+            tab = (await c.call("Target.createTarget", {"url": "about:blank"}))["targetId"]
+            session = (await c.call("Target.attachToTarget", {"targetId": tab, "flatten": True}))["sessionId"]
+            for number in range(150):
+                await c.ws.send(json.dumps(dict(id=100_000 + number, sessionId=session, method="Runtime.evaluate",
+                    params=dict(expression="new Promise(() => {})", awaitPromise=True))))
+            await c.call("Runtime.evaluate", {"expression": "1"}, session)
+            await c.call("Target.closeTarget", {"targetId": tab})
+            await eventually(lambda: session not in relay.owners)
+        assert await c.call("Browser.getVersion")
+        assert not relay.pending
+        checks.append("450 calls left open by closed tabs do not use up the client's call budget")
         # Library clients overlap with each other and with the raw clients.
         async def library(kind, modules):
             p = await asyncio.create_subprocess_exec(str(args.node), str(Path(__file__).with_name("windows_relay_clients.mjs")),

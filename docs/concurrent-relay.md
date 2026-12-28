@@ -154,6 +154,9 @@ sessions (`flatten: true`) for attach and auto-attach commands.
 - Each browser supports up to 16 clients, 256 unanswered calls per client,
   and 4,096 unanswered calls total. Output queues hold up to 256 messages or
   64 MiB per client. A slow client is disconnected without blocking others.
+  Calls left open when a tab closes or a session detaches stop counting at
+  once. At its limit, a client's calls that have waited over three minutes
+  return an error to make room for new ones.
 - Only loopback application requests are accepted. Requests with an Origin
   header or an unexpected Host header are rejected.
 

@@ -42,6 +42,15 @@ rerun `python3 -m pip install -r requirements.txt` and restart the app. Thanks
 to [@50bbx](https://github.com/50bbx) for
 [PR #22](https://github.com/dev-newb/yes-dev/pull/22).
 
+### Windows: closed tabs no longer block a shared connection
+
+Calls left open by closed tabs counted against a client's limit forever, which
+could end in "Too many pending calls for this client" for every command. They are
+now dropped when the tab closes, and calls stuck for over three minutes no longer
+block new ones.
+Thanks to [@JtMotoX](https://github.com/JtMotoX) for
+[PR #26](https://github.com/dev-newb/yes-dev/pull/26).
+
 ## 1.6.3 - 2026-12-28
 
 ### Windows approval and status recovery
