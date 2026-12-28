@@ -159,21 +159,26 @@ class Supervisor:
                 worker.process.kill()
                 worker.stopping = True
                 self.legacy_first.add(key)
-        # A sorted scan plus a short retry delay lets waiting dialogs take a free
-        # slot before a repeatedly failing dialog is tried again.
-        for key in sorted(dialogs):
-            if len(self.workers) >= self.max_workers:
-                break
-            if key in self.workers or now < self.retry_at.get(key, 0):
-                continue
-            self.sequence += 1
-            progress = self.directory / f"progress-{self.sequence}"
-            process = self.launch(key, progress, key in self.legacy_first)
-            self.workers[key] = Worker(process, progress, now, now)
         for key in list(self.retry_at):
             if key not in dialogs and key not in self.workers:
                 del self.retry_at[key]
                 self.legacy_first.discard(key)
+        if not dialogs or len(self.workers) >= self.max_workers:
+            return
+
+        # Give each browser process a turn, then prefer new dialogs and the
+        # oldest eligible retry. Low window handles must not monopolize slots.
+        waiting = {key for key in dialogs if key not in self.workers and now >= self.retry_at.get(key, 0)}
+        while waiting and len(self.workers) < self.max_workers:
+            busy = {pid for _, pid in self.workers}
+            key = min(waiting, key=lambda k: (k[1] in busy, self.retry_at.get(k, 0), k))
+            waiting.remove(key)
+            # Windows can remove the empty temporary folder between prompts.
+            self.directory.mkdir(exist_ok=True)
+            self.sequence += 1
+            progress = self.directory / f"progress-{self.sequence}"
+            process = self.launch(key, progress, key in self.legacy_first)
+            self.workers[key] = Worker(process, progress, now, now)
 
     def close(self):
         for worker in self.workers.values():

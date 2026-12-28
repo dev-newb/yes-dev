@@ -94,6 +94,31 @@ class SupervisorTests(unittest.TestCase):
         self.supervisor.tick([(1, 20)], 1)
         self.assertEqual([entry[0] for entry in self.started], [(1, 10), (1, 20)])
 
+    def test_worker_folder_removed_while_idle(self):
+        Path(self.temp.name).rmdir()
+        self.supervisor.tick([(1, 10)], 0)
+        self.heartbeat(0, 1_000_000_000)
+        self.supervisor.tick([(1, 10)], 1)
+        self.assertEqual(self.supervisor.workers[(1, 10)].last_progress, 1)
+
+    def test_other_browser_gets_next_slot_despite_backlog(self):
+        chrome = [(n, 10) for n in range(1, 301)]
+        self.supervisor.tick(chrome, 0)
+        self.started[0][3].code = 1
+        edge = (999, 20)
+        self.supervisor.tick(chrome + [edge], 1)
+        self.assertIn(edge, self.supervisor.workers)
+
+    def test_untried_dialog_precedes_eligible_failed_retry(self):
+        self.supervisor.max_workers = 1
+        dialogs = [(1, 10), (2, 10), (3, 10)]
+        self.supervisor.tick(dialogs, 0)
+        self.started[0][3].code = 1
+        self.supervisor.tick(dialogs, 1)
+        self.started[1][3].code = 1
+        self.supervisor.tick(dialogs, 2)
+        self.assertEqual(self.started[2][0], (3, 10))
+
     def test_closed_dialog_is_not_retried_and_state_is_removed(self):
         self.supervisor.tick([(1, 10)], 0)
         self.started[0][3].code = 0
