@@ -57,7 +57,7 @@ flatten: true. Browser.close disconnects its caller and leaves the browser open.
 Tabs and edits remain shared. Browser-wide tracing and default-context download
 or permission changes are not supported. Use client-owned contexts for downloads
 and permissions. Claude/Codex examples and the complete limits are at:
-https://github.com/dev-newb/yes-dev/blob/v1.6.2/docs/concurrent-relay.md
+https://github.com/dev-newb/yes-dev/blob/v1.6.3/docs/concurrent-relay.md
 
 For a runtime-only check, run YesDev.exe --check-runtime. It writes
 runtime-check.json in this folder without starting the tray or approving prompts.
