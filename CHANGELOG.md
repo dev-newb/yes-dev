@@ -5,6 +5,13 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### macOS: a locked Mac no longer collects prompts nobody can approve
+
+While the screen is locked, macOS hides the prompt from Accessibility, so each new
+connection through the relay timed out after 20 seconds and left another prompt
+behind. The relay now refuses it at once and says the Mac is locked; a connection
+it already holds keeps working.
+
 ## 1.6.3 - 2026-12-28
 
 ### Windows approval and status recovery

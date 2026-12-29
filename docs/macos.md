@@ -124,6 +124,9 @@ in [proxy design notes](planning/cdp-proxy.md), which is still a plan.
 - The held connection is for Chrome and sequential reuse. A simultaneous client
   gets a separate upstream connection and may need another approval. Direct
   connections bypass the relay and do not get its reuse behavior.
+- While the Mac is locked, macOS hides the prompt from Accessibility, so nothing can
+  approve it. The relay refuses new connections until you unlock. A connection held
+  since before the lock keeps working, for one client at a time.
 - The relay can close a held socket if client-state cleanup fails, so the next
   connection can need a new prompt. This is not a guarantee of one prompt forever.
 - **Toast card** can fall back to `tray.log` for the unbundled source app.
