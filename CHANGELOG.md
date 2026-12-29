@@ -5,6 +5,15 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### macOS: a locked Mac no longer collects prompts nobody can approve
+
+While the screen is locked, macOS hides the prompt from Accessibility, so each new
+connection through the relay timed out after 20 seconds and left another prompt
+behind. The relay now refuses it at once and says the Mac is locked; a connection
+it already holds keeps working.
+Thanks to [@JtMotoX](https://github.com/JtMotoX) for
+[PR #28](https://github.com/dev-newb/yes-dev/pull/28).
+
 ### macOS: a locked screen is reported instead of looking idle
 
 macOS still draws the consent windows on a locked screen and refuses

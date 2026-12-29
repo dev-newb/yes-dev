@@ -86,6 +86,19 @@ async def front_pid_with_window():
     return active
 
 
+LOCKED = "The Mac is locked, so the browser's prompt cannot be approved. Unlock it and reconnect"
+
+
+def locked_reason():
+    """LOCKED while the screen is locked, else None.
+
+    macOS then hides every other app's windows from Accessibility: the prompt is
+    drawn, but nothing can see or approve it, and each attempt leaves another.
+    """
+    from Quartz import CGSessionCopyCurrentDictionary
+    return LOCKED if (CGSessionCopyCurrentDictionary() or {}).get("CGSSessionScreenIsLocked") else None
+
+
 def idle_seconds():
     from Quartz import CGEventSourceSecondsSinceLastEventType, kCGEventSourceStateCombinedSessionState
     return CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, 0xFFFFFFFF)
@@ -198,7 +211,7 @@ class Status:
 async def run(args):
     status = Status(args.status_path)
     focus = MacFocus(args.profile, args.log_path.with_name("relay-focus.log"))
-    relay = Relay(args.profile, focus, args.port, status, hold=args.hold)
+    relay = Relay(args.profile, focus, args.port, status, hold=args.hold, blocked=locked_reason)
     stopping = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
