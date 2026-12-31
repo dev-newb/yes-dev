@@ -19,6 +19,15 @@ on Chrome 159 (Ubuntu 26.04, XFCE): 3, 5 and 8 parallel clients each connected
 in about 0.8 s, with exactly one approval logged per client. Setup is in
 [docs/linux.md](docs/linux.md).
 
+### macOS: a locked Mac no longer collects prompts nobody can approve
+
+While the screen is locked, macOS hides the prompt from Accessibility, so each new
+connection through the relay timed out after 20 seconds and left another prompt
+behind. The relay now refuses it at once and says the Mac is locked; a connection
+it already holds keeps working.
+Thanks to [@JtMotoX](https://github.com/JtMotoX) for
+[PR #28](https://github.com/dev-newb/yes-dev/pull/28).
+
 ### macOS: a locked screen is reported instead of looking idle
 
 macOS still draws the consent windows on a locked screen and refuses
@@ -46,6 +55,15 @@ get 10.3.2. Newer Pythons already got a fixed release. If you run Python 3.9,
 rerun `python3 -m pip install -r requirements.txt` and restart the app. Thanks
 to [@50bbx](https://github.com/50bbx) for
 [PR #22](https://github.com/dev-newb/yes-dev/pull/22).
+
+### Windows: closed tabs no longer block a shared connection
+
+Calls left open by closed tabs counted against a client's limit forever, which
+could end in "Too many pending calls for this client" for every command. They are
+now dropped when the tab closes, and calls stuck for over three minutes no longer
+block new ones.
+Thanks to [@JtMotoX](https://github.com/JtMotoX) for
+[PR #26](https://github.com/dev-newb/yes-dev/pull/26).
 
 ## 1.6.3 - 2026-12-28
 

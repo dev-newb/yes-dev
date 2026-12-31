@@ -109,8 +109,10 @@ def read_endpoint(profile: Path) -> Endpoint:
 
 class Relay:
     def __init__(self, profile, focus, port=9333, status=None, open_timeout=20, max_clients=16,
-                 hold=False):
+                 hold=False, blocked=None):
         self.profile = Path(profile)
+        # Why no new connection can be approved right now, or None.
+        self.blocked = blocked or (lambda: None)
         self.focus = focus
         self.port = port
         self.status = status or (lambda **_: None)
@@ -125,6 +127,10 @@ class Relay:
     def address(self):
         return f"http://127.0.0.1:{self.port}"
 
+    def shares_open_connection(self):
+        """Whether a new client can be served without asking the browser."""
+        return self.held is not None and self.held.open and not self.held.busy()
+
     def process_request(self, connection, request):
         # Reject website-initiated requests and DNS rebinding before discovery
         # or a websocket can cause any connection to Chrome.
@@ -135,6 +141,13 @@ class Relay:
             return connection.respond(HTTPStatus.BAD_REQUEST, "Invalid request headers\n")
         if origin is not None or host not in {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}:
             return connection.respond(HTTPStatus.FORBIDDEN, "Local application connections only\n")
+        blocked = self.blocked()
+        if (blocked and not self.shares_open_connection()
+                and request.path.rstrip("/") in ("/json/version", RELAY_PATH)):
+            # Clients report the reason phrase, not the body.
+            response = connection.respond(HTTPStatus.SERVICE_UNAVAILABLE, blocked + "\n")
+            response.reason_phrase = blocked
+            return response
         if request.path.rstrip("/") == "/json/version":
             try:
                 read_endpoint(self.profile)
@@ -163,6 +176,9 @@ class Relay:
         # streams are never shared, remapped or replayed, and their lifetimes
         # are independent.
         async with self.open_lock:
+            blocked = self.blocked()
+            if blocked:
+                raise RuntimeError(blocked)
             endpoint = read_endpoint(self.profile)
             async with self.focus.request(endpoint):
                 if read_endpoint(self.profile) != endpoint:
