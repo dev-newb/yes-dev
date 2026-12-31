@@ -12,6 +12,26 @@ accessibility reads of other apps, so the engine saw nothing and the prompts
 stacked. A locked screen now logs one ERROR naming how many consent-sized
 windows are waiting, logs again only when that count changes, and resumes on
 the first sweep after unlock. The process stays up.
+Nothing can be approved until the Mac is unlocked. Thanks to
+[@crimsonsunset](https://github.com/crimsonsunset) for
+[PR #21](https://github.com/dev-newb/yes-dev/pull/21).
+
+### macOS: Simplified Chinese prompts are approved
+
+The engine only knew the English title and button, so Chrome and Edge running
+in Simplified Chinese were left for a manual click. It now matches both of
+their Chinese titles and the Chinese Allow button, as the Windows build does.
+Thanks to [@luvletterldl](https://github.com/luvletterldl) for
+[PR #23](https://github.com/dev-newb/yes-dev/pull/23).
+
+### macOS: PyObjC 11 is no longer installed
+
+PyObjC 11.0 and 11.1 keep a little memory on every Cocoa call, which adds up in
+helpers that poll all day. Fresh installs on Python 3.9 used to get 11.1 and now
+get 10.3.2. Newer Pythons already got a fixed release. If you run Python 3.9,
+rerun `python3 -m pip install -r requirements.txt` and restart the app. Thanks
+to [@50bbx](https://github.com/50bbx) for
+[PR #22](https://github.com/dev-newb/yes-dev/pull/22).
 
 ## 1.6.3 - 2026-12-28
 
