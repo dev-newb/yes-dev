@@ -1,7 +1,7 @@
 """Yes, Dev engine for Linux (X11): auto-approves Chrome's "Allow remote
 debugging?" consent dialog through AT-SPI, the Linux accessibility bus.
 
-Same idea as watcher_mac.py, minus the tray: this targets headless boxes driven
+Same idea as watcher_mac.py, with an optional tray: this targets headless boxes driven
 over Chrome Remote Desktop, so the burst guard lives in the engine itself.
 
 Chrome only builds its native-UI accessibility tree when asked, so launch it
@@ -28,6 +28,7 @@ desktop session's autostart, not from SSH.
 
     python3 watcher_linux.py --observe    # log dialogs, never press
     python3 watcher_linux.py --once       # one sweep, then exit
+    python3 watcher_linux.py --tray     # GTK 3 panel controls
     python3 watcher_linux.py              # the real loop
 """
 from __future__ import annotations
@@ -49,7 +50,7 @@ APPROVE_PATTERN = re.compile(r"^(allow|approve)$", re.I)
 BROWSER_APPS = {"Google Chrome", "Chromium"}
 DATA_DIR = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "yes-dev"
 LOG_PATH = DATA_DIR / "yes-dev.log"
-LOCK_PATH = DATA_DIR / "engine.lock"
+LOCK_PATH = Path(os.environ.get("XDG_RUNTIME_DIR") or Path.home() / ".local/state") / "yes-dev/engine.lock"
 VERIFY_WAIT_S = 2.0
 # Chromium's InputEventActivationProtector drops input within 500ms of a
 # security-sensitive dialog appearing, and an AT-SPI press is input. A press
@@ -67,29 +68,50 @@ def log(message: str, level: str = "INFO") -> None:
     """
     now = datetime.now()
     line = f"{now:%Y-%m-%d %H:%M:%S}.{now.microsecond // 1000:03d} [{level}] {message}"
-    print(line, flush=True)
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    if LOG_PATH.exists() and LOG_PATH.stat().st_size > 1_048_576:
-        LOG_PATH.replace(LOG_PATH.with_name(LOG_PATH.name + ".1"))
-    with LOG_PATH.open("a", encoding="utf-8") as fh:
-        fh.write(line + "\n")
+    try:
+        print(line, flush=True)
+    except OSError:
+        pass
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        if LOG_PATH.exists() and LOG_PATH.stat().st_size > 1_048_576:
+            LOG_PATH.replace(LOG_PATH.with_name(LOG_PATH.name + ".1"))
+        with LOG_PATH.open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except OSError as error:
+        # A full volume must not stop the GLib timer or disable the burst guard.
+        try:
+            print(f"Cannot write {LOG_PATH}: {error}", file=sys.stderr)
+        except OSError:
+            pass
 
 
-def find_consent_alerts() -> list:
+def find_consent_alerts(on_error) -> list:
     """Return every consent alert currently shown by a Chromium-family browser.
 
-    @returns AT-SPI accessibles for the alerts, oldest prompt first.
+    @returns Pairs of (browser PID, object path) and alert accessible.
     """
     desktop = pyatspi.Registry.getDesktop(0)
     alerts = []
     for i in range(desktop.childCount):
-        app = desktop.getChildAtIndex(i)
-        if app is None or app.name not in BROWSER_APPS:
+        try:
+            app = desktop.getChildAtIndex(i)
+            if app is None or app.name not in BROWSER_APPS:
+                continue
+            pid = app.get_process_id()
+            children = app.childCount
+        except Exception as error:
+            on_error(error)
             continue
-        for j in range(app.childCount):
-            host = app.getChildAtIndex(j)
-            if host is not None and host.getRole() == pyatspi.ROLE_ALERT and DIALOG_PATTERN.match(host.name or ""):
-                alerts.append(host)
+        for j in range(children):
+            try:
+                host = app.getChildAtIndex(j)
+                if host is None or host.getRole() != pyatspi.ROLE_ALERT:
+                    continue
+                if DIALOG_PATTERN.fullmatch(host.name or ""):
+                    alerts.append(((pid, host.path), host))
+            except Exception as error:
+                on_error(error)
     return alerts
 
 
@@ -103,115 +125,154 @@ def find_approve_button(host):
         host, lambda n: n.getRole() == pyatspi.ROLE_PUSH_BUTTON and APPROVE_PATTERN.match(n.name or ""))
 
 
-def is_gone(host) -> bool:
-    """Whether an alert has been dismissed. A ref that can no longer be read counts as gone.
-
-    @param host - The consent alert that was pressed.
-    @returns True once Chrome has torn the alert down.
-    """
-    try:
-        return host.getState().contains(pyatspi.STATE_DEFUNCT)
-    except Exception:
-        return True
-
-
-def approve(host, age_s: float) -> bool:
-    """Press Allow on one alert and wait for Chrome to dismiss it.
-
-    Chrome publishes the alert before its buttons, so a missing button on a
-    fresh alert is normal and only worth a warning once it has had time to fill in.
-
-    @param host - The consent alert.
-    @param age_s - Seconds since a sweep first saw this alert.
-    @returns True only once the alert is verified gone.
-    """
+def press(host) -> bool:
+    """Request an action. Only a subsequent defunct state confirms dismissal."""
     button = find_approve_button(host)
     if button is None:
-        if age_s > VERIFY_WAIT_S:
-            log(f"  no button matched /{APPROVE_PATTERN.pattern}/ after {age_s:.1f}s - left alone", "WARN")
         return False
     action = button.queryAction()
-    names = [action.getName(i) for i in range(action.nActions)]
-    if "press" not in names:
-        log(f"  Allow exposes no press action ({names})", "WARN")
-        return False
-    action.doAction(names.index("press"))
-    deadline = time.monotonic() + VERIFY_WAIT_S
-    while time.monotonic() < deadline:
-        if is_gone(host):
-            return True
-        time.sleep(0.05)
-    log(f"  alert {host.path} still up {VERIFY_WAIT_S}s after press, retrying next sweep", "WARN")
+    for index in range(action.nActions):
+        if action.getName(index) == "press":
+            return bool(action.doAction(index))
     return False
 
 
 def take_lock():
-    """Hold an exclusive lock for the life of the process so a second engine can't double-press.
-
-    @returns The open lock file, or None when another engine holds it.
-    """
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    handle = LOCK_PATH.open("w")
+    LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+    handle = LOCK_PATH.open("a+")
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         handle.close()
         return None
+    handle.truncate(0)
     handle.write(str(os.getpid()))
     handle.flush()
     return handle
 
 
-def main() -> int:
-    """Poll for consent alerts and approve them, pausing on a burst.
+class Engine:
+    def __init__(self, observe, burst_limit):
+        self.observe = observe
+        self.burst_limit = burst_limit
+        self.paused = False
+        self.failed = False
+        self.resume_at = 0.0
+        self.count = 0
+        self.recent = deque()
+        self.pending = {}
+        self.retry_at = {}
+        self.confirmed = set()
 
-    @returns Process exit code.
-    """
+    def verify(self):
+        for key, (host, deadline) in list(self.pending.items()):
+            try:
+                gone = host.getState().contains(pyatspi.STATE_DEFUNCT)
+            except Exception:
+                # A bus timeout does not prove that the alert closed.
+                gone = False
+            now = time.monotonic()
+            if gone:
+                del self.pending[key]
+                self.confirmed.add(key)
+                self.count += 1
+                self.recent.append(now)
+                log("  APPROVED via AT-SPI press", "ACTION")
+                if self.burst_limit and len(self.recent) > self.burst_limit:
+                    self.resume_at = now + 60
+                    self.recent.clear()
+                    log("burst guard: pausing approvals for 60s", "WARN")
+            elif now >= deadline:
+                del self.pending[key]
+                self.failed = True
+                log(f"  dismissal unconfirmed for {key} after {VERIFY_WAIT_S}s", "WARN")
+
+    def scan_error(self, error):
+        if not self.failed:
+            log(f"sweep error: {error}", "WARN")
+        self.failed = True
+
+    def tick(self, once=False):
+        self.failed = False
+        try:
+            now = time.monotonic()
+            while self.recent and now - self.recent[0] > 60:
+                self.recent.popleft()
+            self.verify()
+            if self.paused or now < self.resume_at:
+                return
+            alerts = find_consent_alerts(self.scan_error)
+            now = time.monotonic()
+            keys = {key for key, host in alerts}
+            self.confirmed.intersection_update(keys)
+            self.retry_at = {k: v for k, v in self.retry_at.items() if k in keys}
+            if self.observe:
+                for key in keys:
+                    if key not in self.retry_at:
+                        log(f"dialog found at {key} (observe only)")
+                        self.retry_at[key] = now + ACTIVATION_GUARD_S
+                return
+            for key in keys:
+                self.retry_at.setdefault(key, now + ACTIVATION_GUARD_S)
+            if once and alerts:
+                time.sleep(ACTIVATION_GUARD_S)
+            for key, host in alerts:
+                if key in self.pending or key in self.confirmed or time.monotonic() < self.retry_at[key]:
+                    continue
+                # Reserve burst capacity for presses still awaiting confirmation.
+                if self.burst_limit and len(self.recent) + len(self.pending) > self.burst_limit:
+                    break
+                try:
+                    if press(host):
+                        self.pending[key] = (host, time.monotonic() + VERIFY_WAIT_S)
+                    else:
+                        self.failed = True
+                        log(f"  Allow press unavailable or refused for {key}", "WARN")
+                except Exception as error:
+                    self.failed = True
+                    log(f"  action error for {key}: {error}", "WARN")
+                self.retry_at[key] = time.monotonic() + VERIFY_WAIT_S
+            while self.pending and once:
+                self.verify()
+                if self.pending:
+                    time.sleep(0.05)
+        except Exception as error:
+            self.scan_error(error)
+
+
+def main() -> int:
     ap = argparse.ArgumentParser(description="Yes, Dev Linux engine")
     ap.add_argument("--observe", action="store_true", help="log dialogs, never press")
-    ap.add_argument("--once", action="store_true", help="one sweep, then exit")
+    modes = ap.add_mutually_exclusive_group()
+    modes.add_argument("--once", action="store_true", help="one sweep, then exit")
+    modes.add_argument("--tray", action="store_true", help="show the GTK 3 X11 tray menu")
     ap.add_argument("--interval-ms", type=int, default=250)
     ap.add_argument("--burst-limit", type=int, default=60, help="approvals per minute before pausing, 0 = off")
     args = ap.parse_args()
+    if args.interval_ms <= 0 or args.burst_limit < 0:
+        ap.error("interval must be positive and burst limit must be nonnegative")
 
-    lock = None if args.once else take_lock()
-    if not args.once and lock is None:
+    lock = take_lock()
+    if lock is None:
         print(f"another engine holds {LOCK_PATH}, exiting", file=sys.stderr)
         return 1
-
-    recent: deque[float] = deque()
-    first_seen: dict[str, float] = {}
-    log(f"engine started pid={os.getpid()} observe={args.observe} once={args.once} burst={args.burst_limit}/min")
-    while True:
-        try:
-            alerts = find_consent_alerts()
-            now = time.monotonic()
-            first_seen = {host.path: first_seen.get(host.path, now) for host in alerts}
-            for host in alerts:
-                if args.observe:
-                    log(f"dialog found at {host.path} (observe only)")
-                    continue
-                guard_left = ACTIVATION_GUARD_S - (time.monotonic() - first_seen[host.path])
-                if guard_left > 0:
-                    time.sleep(guard_left)
-                if not approve(host, time.monotonic() - first_seen[host.path]):
-                    continue
-                log("  APPROVED via AT-SPI press", "ACTION")
-                now = time.monotonic()
-                recent.append(now)
-                while recent and now - recent[0] > 60:
-                    recent.popleft()
-                if args.burst_limit and len(recent) > args.burst_limit:
-                    log(f"burst guard: {len(recent)} approvals in 60s, pausing 60s", "WARN")
-                    recent.clear()
-                    time.sleep(60)
-                    break
-        except Exception as err:  # AT-SPI refs die mid-read when a dialog closes
-            log(f"sweep error: {err}", "WARN")
-            time.sleep(1)
-        if args.once:
+    with lock:
+        from gi.repository import Atspi
+        Atspi.set_timeout(500, 1000)
+        engine = Engine(args.observe, args.burst_limit)
+        log(f"engine started pid={os.getpid()} observe={args.observe} once={args.once} burst={args.burst_limit}/min")
+        if args.tray:
+            from tray_linux import Gtk, Tray
+            if not Gtk.init_check()[0]:
+                print("Cannot open the X11 display for the tray", file=sys.stderr)
+                return 1
+            Tray(engine, args.interval_ms, LOG_PATH).run()
             return 0
-        time.sleep(2 if args.observe else args.interval_ms / 1000)
+        while True:
+            engine.tick(args.once)
+            if args.once:
+                return int(engine.failed)
+            time.sleep(2 if args.observe else args.interval_ms / 1000)
 
 
 if __name__ == "__main__":

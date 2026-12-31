@@ -5,13 +5,16 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
-### Linux: an AT-SPI engine
+### Linux: AT-SPI engine and optional X11 tray
 
-`watcher_linux.py` approves the prompt on X11 through AT-SPI's `press` action,
-with no pointer movement or focus change. It has no tray. It writes `[ACTION]`
+[@crimsonsunset](https://github.com/crimsonsunset) contributed the Linux engine,
+setup guide and live test in [PR #20](https://github.com/dev-newb/yes-dev/pull/20).
+The optional `--tray` menu adds pause, observe, approval count, log access and quit.
+The engine verifies pending presses together and keeps the lock in one-shot mode.
+It writes `[ACTION]`
 only after the alert goes defunct, waits out Chromium's 500 ms input guard,
 holds a single-instance lock, and pauses for a minute past 60 approvals a
-minute. Chrome must run with `--force-renderer-accessibility=basic`. Measured
+minute. Chrome must run with `--force-renderer-accessibility=basic`. Original engine results
 on Chrome 159 (Ubuntu 26.04, XFCE): 3, 5 and 8 parallel clients each connected
 in about 0.8 s, with exactly one approval logged per client. Setup is in
 [docs/linux.md](docs/linux.md).

@@ -8,37 +8,70 @@
 #
 # Passes when every client connects, the log has exactly one [ACTION] per
 # client, and a second engine is refused by the lock.
-set -u
+set -eu
 CLIENTS="${1:-3}"
+case "$CLIENTS" in ''|*[!0-9]*|0*) echo "Use a positive client count" >&2; exit 2;; esac
 ENGINE="$(cd "$(dirname "$0")/../.." && pwd)/watcher_linux.py"
-export XDG_STATE_HOME="$(mktemp -d)"
-OUT="$XDG_STATE_HOME/clients.txt"
 PORT_FILE="$HOME/.config/google-chrome/DevToolsActivePort"
-fail() { echo "FAIL: $1"; kill "$ENGINE_PID" 2>/dev/null; exit 1; }
+[ -f "$PORT_FILE" ] || { echo "FAIL: missing $PORT_FILE"; exit 1; }
+state="$(mktemp -d)"
+export XDG_STATE_HOME="$state"
+engine_pid=""
+cleanup() {
+  if [ -n "$engine_pid" ]; then
+    kill "$engine_pid" 2>/dev/null || true
+    wait "$engine_pid" 2>/dev/null || true
+  fi
+  echo "Test records: $state"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+python3 "$ENGINE" --once --observe > "$state/scan.txt"
+if grep -q 'dialog found' "$state/scan.txt"; then
+  echo "FAIL: prompts already waiting"
+  exit 1
+fi
 
-[ -f "$PORT_FILE" ] || { echo "FAIL: no $PORT_FILE, is remote debugging on?"; exit 1; }
-[ "$(python3 "$ENGINE" --once --observe | grep -c 'dialog found')" = 0 ] || { echo "FAIL: prompts already waiting"; exit 1; }
-
-python3 "$ENGINE" > "$XDG_STATE_HOME/engine.txt" 2>&1 &
-ENGINE_PID=$!
+python3 "$ENGINE" > "$state/engine.txt" 2>&1 &
+engine_pid=$!
 sleep 1
-python3 "$ENGINE" 2>/dev/null && fail "second engine was not refused"
+kill -0 "$engine_pid"
+if timeout 5 python3 "$ENGINE" --once 2>"$state/lock.txt" || ! grep -q 'another engine holds' "$state/lock.txt"; then
+  echo "FAIL: second engine did not report a lock conflict"
+  exit 1
+fi
 
-for n in $(seq "$CLIENTS"); do
-  timeout 20 node -e "
-const p=require('fs').readFileSync('$PORT_FILE','utf8').split('\n');
-const t=Date.now();const ws=new WebSocket('ws://127.0.0.1:'+p[0]+p[1]);
-ws.onopen=()=>ws.send(JSON.stringify({id:1,method:'Browser.getVersion'}));
-ws.onmessage=()=>{console.log('client$n ok',Date.now()-t,'ms');process.exit(0)}" >> "$OUT" 2>&1 &
-done
-wait_s=0
-while [ "$(cat "$OUT" 2>/dev/null | grep -c ok)" -lt "$CLIENTS" ] && [ "$wait_s" -lt 20 ]; do sleep 1; wait_s=$((wait_s + 1)); done
+timeout 25 node - "$PORT_FILE" "$CLIENTS" <<'JS'
+const fs = require('node:fs');
+const [port, path] = fs.readFileSync(process.argv[2], 'utf8').trim().split(/\r?\n/);
+const count = Number(process.argv[3]);
+const deadline = setTimeout(() => {
+  console.error('Missing Browser.getVersion response');
+  process.exit(1);
+}, 20000);
+function check(id) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket('ws://127.0.0.1:' + port + path);
+    ws.onopen = () => ws.send(JSON.stringify({id, method: 'Browser.getVersion'}));
+    ws.onerror = () => reject(new Error('WebSocket failure'));
+    ws.onclose = () => reject(new Error('Closed before version response'));
+    ws.onmessage = event => {
+      const reply = JSON.parse(event.data);
+      if (reply.id !== id) return;
+      if (reply.error || !reply.result?.product) return reject(new Error(event.data));
+      console.log('Client', id, reply.result.product);
+      resolve();
+      ws.close();
+    };
+  });
+}
+Promise.all(Array.from({length: count}, (_, i) => check(i + 1)))
+  .then(() => clearTimeout(deadline))
+  .catch(error => { console.error(error); process.exit(1); });
+JS
+
 sleep 1
-kill "$ENGINE_PID"
-
-cat "$OUT"
-connected=$(grep -c ok "$OUT")
-actions=$(grep -c '\[ACTION\]' "$XDG_STATE_HOME/yes-dev/yes-dev.log")
-[ "$connected" = "$CLIENTS" ] || fail "$connected/$CLIENTS clients connected"
-[ "$actions" = "$CLIENTS" ] || fail "$actions [ACTION] lines for $CLIENTS clients"
+kill -0 "$engine_pid"
+actions=$(grep -c '\[ACTION\]' "$state/yes-dev/yes-dev.log" || true)
+[ "$actions" = "$CLIENTS" ] || { echo "FAIL: $actions approvals for $CLIENTS clients"; exit 1; }
 echo "PASS: $CLIENTS clients, $actions approvals"

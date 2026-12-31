@@ -2,12 +2,14 @@
 
 [Home](../README.md) | [Architecture](architecture.md) | [Troubleshooting](troubleshooting.md)
 
-Linux has an engine and no tray. `watcher_linux.py` finds the consent prompt
+Linux has a standalone engine and an optional GTK 3 tray for X11.
+[@crimsonsunset](https://github.com/crimsonsunset) contributed the original
+[Linux engine, setup notes and live test](https://github.com/dev-newb/yes-dev/pull/20). `watcher_linux.py` finds the consent prompt
 through AT-SPI, the Linux accessibility bus, and runs the AT-SPI `press` action
 on **Allow**. It never moves the pointer or takes focus. It was built for a
 headless box reached over Chrome Remote Desktop, where nobody is around to click.
 
-Tested on Ubuntu 26.04, XFCE, Chrome 159, X11. Wayland has not been tried.
+The original engine was tested on Ubuntu 26.04, XFCE, Chrome 159, X11. Wayland has not been tried.
 
 ## Install
 
@@ -17,7 +19,9 @@ Python's AT-SPI bindings come from the distribution, not pip:
 sudo apt install python3-pyatspi at-spi2-core
 ```
 
-The engine uses only the standard library and `pyatspi`, so no virtualenv is needed.
+Use the system Python 3 interpreter. For the tray, also install
+`sudo apt install python3-gi gir1.2-gtk-3.0`. Use a panel with an XEmbed
+notification area, such as the XFCE Status Tray plugin with legacy icons enabled.
 
 ## Start Chrome so the prompt can be found
 
@@ -47,10 +51,17 @@ Start it inside the desktop session. It needs the session's `DISPLAY` and
 sees an empty desktop.
 
 ```bash
-python3 watcher_linux.py            # approve prompts
+python3 watcher_linux.py --tray     # approve prompts with an X11 tray menu
+python3 watcher_linux.py            # approve prompts without a tray
 python3 watcher_linux.py --observe  # log prompts, never press
 python3 watcher_linux.py --once     # one sweep, then exit
 ```
+
+Click the tray icon for the current mode and confirmed approval count.
+**Pause approvals** suspends new presses. **Observe only** logs matching
+dialogs without pressing Allow. Both controls apply to the current session.
+**Open log** opens the log in the desktop's text viewer. **Quit** stops the
+engine. Add `--tray` to the Exec line below for tray autostart.
 
 To start it at login, add `~/.config/autostart/yes-dev.desktop`:
 
@@ -62,8 +73,10 @@ Exec=python3 /path/to/yes-dev/watcher_linux.py
 NoDisplay=true
 ```
 
-A second copy exits immediately: the engine holds a lock on
-`~/.local/state/yes-dev/engine.lock`.
+All modes, including `--once`, share a lock at `$XDG_RUNTIME_DIR/yes-dev/engine.lock`
+(fallback `~/.local/state/yes-dev/engine.lock`). Stop the running engine before
+running a one-shot check. A failed scan or unconfirmed press returns a nonzero
+status in one-shot mode.
 
 ## What it does
 
@@ -82,7 +95,7 @@ in the same line format as the other platforms, rolled at 1 MB.
 
 ## Not included
 
-No tray, disarm timer, puffs, or burst dialog: the target is a headless box
+No disarm timer, puffs, or burst dialog: the target is a headless box
 that agents use all day. No relay or held connection, and no Edge. English
 dialog titles only.
 
@@ -92,10 +105,12 @@ dialog titles only.
 |---|---|
 | `--once --observe` finds nothing while a prompt is on screen | Chrome was started without `--force-renderer-accessibility=basic`. Quit every Chrome process and start it again with the flag |
 | The engine sees no applications at all | Wrong D-Bus. Run it from the desktop session, or export that session's `DISPLAY` and `DBUS_SESSION_BUS_ADDRESS` |
-| `still up 2.0s after press` warnings | Chrome ignored the press. The engine retries on the next sweep |
+| `dismissal unconfirmed` warnings | Check for a slow or disconnected accessibility bus. The engine retries if the prompt is still present |
 | An approval logged with no client waiting | A client gave up before its prompt was answered. Chrome keeps the prompt up, and the engine approves it later |
 
-Live check (Node 22+), run inside the session with Chrome started as above:
+Run the live check (Node 22+) in a dedicated test session with the engine
+stopped and Chrome started as above. It uses the session's Chrome profile and
+a temporary log directory.
 
 ```bash
 sh tests/linux/live-consent.sh 3

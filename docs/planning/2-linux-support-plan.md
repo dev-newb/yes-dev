@@ -1,7 +1,8 @@
 # Linux support: an AT-SPI engine for the consent prompt
 
 **Repo:** yes-dev
-**Status:** done, verified on a headless X11 box after a cold boot
+**Status:** Historical notes from @crimsonsunset's original engine in PR #20.
+See [Linux setup](../linux.md) for the current optional tray and lock behavior.
 **Effort:** ~half a day
 
 ## Overview

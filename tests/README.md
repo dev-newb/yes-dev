@@ -631,6 +631,11 @@ validation as sufficient on 2026-10-02 and explicitly declined a full-day trial.
 
 # Linux
 
+Run `python3 tests/linux/test_engine.py` with Python 3.11+ and python3-pyatspi.
+The tests simulate AT-SPI failures and check lock ownership, pending presses,
+burst limits, pause and observe mode. They do not need a desktop.
+Use a separate test session for the live check. Stop the existing engine first.
+
 `tests/linux/live-consent.sh` checks `watcher_linux.py` against the real
 desktop Chrome. Run it inside the X session (or with that session's `DISPLAY`
 and `DBUS_SESSION_BUS_ADDRESS` exported), with Chrome started with

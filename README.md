@@ -7,8 +7,8 @@
 </p>
 
 Yes, Dev answers matching **Allow remote debugging?** prompts so local automation
-tools can connect without waiting for a manual click. It runs on Windows and
-macOS, plus an engine-only Linux (X11) build. Windows has a portable ZIP; macOS
+tools can connect without waiting for a manual click. It runs on Windows,
+macOS, and Linux (X11). Windows has a portable ZIP; macOS
 and Linux run from source.
 
 **[Download Windows x64 v1.6.3](https://github.com/dev-newb/yes-dev/releases/download/v1.6.3/YesDev-1.6.3-windows-x64.zip)**
@@ -56,15 +56,17 @@ was performed. [macOS setup, permissions, and limits](docs/macos.md)
 
 ## Start on Linux
 
-Linux (X11) has an engine and no tray. It approves prompts through AT-SPI, and
+The Linux engine has an optional GTK 3 tray. It approves prompts through AT-SPI, and
 Chrome must be started with `--force-renderer-accessibility=basic`:
 
 ```bash
-sudo apt install python3-pyatspi at-spi2-core
-python3 watcher_linux.py
+sudo apt install python3-pyatspi at-spi2-core python3-gi gir1.2-gtk-3.0
+python3 watcher_linux.py --tray
 ```
 
-Tested on Ubuntu 26.04 with XFCE and Chrome 159. [Linux setup, autostart, and limits](docs/linux.md)
+Omit `--tray` for headless use. Thanks to [@crimsonsunset](https://github.com/crimsonsunset)
+for the original [Linux engine](https://github.com/dev-newb/yes-dev/pull/20).
+[Linux setup, autostart, and limits](docs/linux.md)
 
 ## Main controls
 
