@@ -80,7 +80,14 @@ try:
         kAXValueCGSizeType,
     )
     from AppKit import NSRunningApplication, NSUserDefaults, NSWorkspace
-    from Quartz import CGEventCreateKeyboardEvent, CGEventPostToPid
+    from Quartz import (
+        CGEventCreateKeyboardEvent,
+        CGEventPostToPid,
+        CGSessionCopyCurrentDictionary,
+        CGWindowListCopyWindowInfo,
+        kCGNullWindowID,
+        kCGWindowListOptionOnScreenOnly,
+    )
 except ImportError:
     sys.exit(
         "Yes, Dev macOS engine needs pyobjc:\n"
@@ -97,8 +104,12 @@ EDGE_BUNDLES = ("com.microsoft.edgemac", "com.microsoft.edgemac.beta")
 # is not fussiness: web pages carry their own "Allow" buttons (permission chips,
 # ad blockers) and a loose match clicks them; it also keeps us off "Turn off in
 # settings", which disables the whole feature.
-DIALOG_PATTERN = re.compile(r"^allow remote debugging\??$", re.I)
-APPROVE_PATTERN = re.compile(r"^(allow|approve)$", re.I)
+# Chromium's Simplified Chinese titles: Edge asks "是否允许远程调试?" and Chrome
+# asks "要允许远程调试吗？". The approve button is "允许". The Windows build
+# already matches both (watcher_supervisor.py, watcher.ps1); this is parity.
+DIALOG_PATTERN = re.compile(
+    r"^(?:allow remote debugging|(?:是否)?(?:要)?允许远程调试(?:吗)?)\s*[?？]?$", re.I)
+APPROVE_PATTERN = re.compile(r"^(allow|approve|允许)$", re.I)
 
 
 def _is_consent_host(title: str, has_heading: bool, is_dialog: bool) -> bool:
@@ -123,6 +134,14 @@ def _is_consent_host(title: str, has_heading: bool, is_dialog: bool) -> bool:
 
 # ponytail: title-vs-heading decision only. A live sheet still needs Chrome.
 assert _is_consent_host("Allow remote debugging?", False, True)
+assert _is_consent_host("是否允许远程调试?", False, True)
+assert _is_consent_host("是否允许远程调试？", False, True)
+assert _is_consent_host("要允许远程调试吗？", False, True)
+assert not _is_consent_host("不允许远程调试", False, True)
+assert not _is_consent_host("关闭远程调试", False, True)
+assert APPROVE_PATTERN.match("允许")
+assert not APPROVE_PATTERN.match("不允许")
+assert not APPROVE_PATTERN.match("在“设置”中关闭")
 assert _is_consent_host("", True, True)
 assert not _is_consent_host("", False, True)
 assert not _is_consent_host("GitHub", True, True)
@@ -145,8 +164,48 @@ VK_SPACE = 0x31
 ACTIVATION_GUARD_S = 0.6
 # Tab stops to walk looking for Allow: three buttons plus slack.
 MAX_TAB_STOPS = 6
+# Chrome draws the consent sheet as its own window at this size. Used only
+# while the screen is locked, when the accessibility tree is unreadable.
+CONSENT_WINDOW_SIZE = (448, 240)
 
 
+def _screen_locked() -> bool:
+    """Whether this Mac's screen is locked.
+
+    A locked screen still draws Chrome's consent windows, but macOS refuses
+    accessibility reads of other apps, so the engine sees no dialog and the
+    prompts stack. The session dictionary is readable from our own process.
+
+    @returns True when CGSSessionScreenIsLocked is set.
+    """
+    session = CGSessionCopyCurrentDictionary()
+    if not session:
+        return False
+    return bool(session.get("CGSSessionScreenIsLocked"))
+
+
+def _consent_windows(pids: tuple[int, ...]) -> int:
+    """Count on-screen Chrome windows the size of the consent sheet.
+
+    Window-server geometry stays available while the screen is locked, which
+    is the one signal left once accessibility reads start failing.
+
+    @param pids - Chrome process ids to count windows for.
+    @returns How many of those windows are the consent sheet's size.
+    """
+    if not pids:
+        return 0
+    wanted = set(pids)
+    windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID) or []
+    waiting = 0
+    width, height = CONSENT_WINDOW_SIZE
+    for window in windows:
+        if window.get("kCGWindowOwnerPID") not in wanted:
+            continue
+        bounds = window.get("kCGWindowBounds") or {}
+        if int(bounds.get("Width", 0)) == width and int(bounds.get("Height", 0)) == height:
+            waiting += 1
+    return waiting
 
 
 def _copy_attribute(element, name):
@@ -310,6 +369,8 @@ class Engine:
         self._audited: set[tuple] = set()    # sheet-candidate decisions already logged
         self._first_seen: dict[str, float] = {}  # dedupe key -> sweep clock when first seen
         self._next_diagnostic_at = 0.0
+        self._screen_was_locked = False
+        self._locked_dialogs = -1
 
     # -------- logging: byte-for-byte the format the tray parses --------
 
@@ -708,10 +769,40 @@ class Engine:
         }
         return " ".join(f"{key}={value!r}" for key, value in attributes.items())
 
+    def _skip_while_locked(self) -> bool:
+        """Skip the sweep while the screen is locked, and say why.
+
+        Logged on the transition into the lock, and again only when another
+        consent window appears, so a locked machine does not fill the log at
+        poll rate. The process stays up: KeepAlive would just restart it, and
+        the next sweep after unlock should clear whatever stacked.
+
+        @returns True when this sweep should do nothing else.
+        """
+        if not _screen_locked():
+            if self._screen_was_locked:
+                self.log("screen unlocked - scanning for consent dialogs again")
+                self._screen_was_locked = False
+                self._locked_dialogs = -1
+            return False
+        waiting = _consent_windows(tuple(self.chrome_pids()))
+        if not self._screen_was_locked or waiting != self._locked_dialogs:
+            self.log(
+                f"screen is locked - Accessibility cannot read other apps, so "
+                f"consent dialogs cannot be approved ({waiting} on screen). "
+                f"Unlock the screen to resume.",
+                "ERROR",
+            )
+            self._locked_dialogs = waiting
+        self._screen_was_locked = True
+        return True
+
     # -------- one sweep, and the loop --------
 
     def sweep(self) -> None:
         now = time.time()
+        if self._skip_while_locked():
+            return
         is_diagnostic_sweep = self.diagnostics and now >= self._next_diagnostic_at
         if is_diagnostic_sweep:
             self._next_diagnostic_at = now + 5

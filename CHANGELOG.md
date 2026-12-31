@@ -11,13 +11,41 @@ measured - the numbers are from this repo's own runs, not estimates.
 setup guide and live test in [PR #20](https://github.com/dev-newb/yes-dev/pull/20).
 The optional `--tray` menu adds pause, observe, approval count, log access and quit.
 The engine verifies pending presses together and keeps the lock in one-shot mode.
-It writes `[ACTION]`
-only after the alert goes defunct, waits out Chromium's 500 ms input guard,
+It writes `[ACTION]` only after the alert goes defunct,
+waits out Chromium's 500 ms input guard,
 holds a single-instance lock, and pauses for a minute past 60 approvals a
 minute. Chrome must run with `--force-renderer-accessibility=basic`. Original engine results
 on Chrome 159 (Ubuntu 26.04, XFCE): 3, 5 and 8 parallel clients each connected
 in about 0.8 s, with exactly one approval logged per client. Setup is in
 [docs/linux.md](docs/linux.md).
+
+### macOS: a locked screen is reported instead of looking idle
+
+macOS still draws the consent windows on a locked screen and refuses
+accessibility reads of other apps, so the engine saw nothing and the prompts
+stacked. A locked screen now logs one ERROR naming how many consent-sized
+windows are waiting, logs again only when that count changes, and resumes on
+the first sweep after unlock. The process stays up.
+Nothing can be approved until the Mac is unlocked. Thanks to
+[@crimsonsunset](https://github.com/crimsonsunset) for
+[PR #21](https://github.com/dev-newb/yes-dev/pull/21).
+
+### macOS: Simplified Chinese prompts are approved
+
+The engine only knew the English title and button, so Chrome and Edge running
+in Simplified Chinese were left for a manual click. It now matches both of
+their Chinese titles and the Chinese Allow button, as the Windows build does.
+Thanks to [@luvletterldl](https://github.com/luvletterldl) for
+[PR #23](https://github.com/dev-newb/yes-dev/pull/23).
+
+### macOS: PyObjC 11 is no longer installed
+
+PyObjC 11.0 and 11.1 keep a little memory on every Cocoa call, which adds up in
+helpers that poll all day. Fresh installs on Python 3.9 used to get 11.1 and now
+get 10.3.2. Newer Pythons already got a fixed release. If you run Python 3.9,
+rerun `python3 -m pip install -r requirements.txt` and restart the app. Thanks
+to [@50bbx](https://github.com/50bbx) for
+[PR #22](https://github.com/dev-newb/yes-dev/pull/22).
 
 ## 1.6.3 - 2026-12-28
 
