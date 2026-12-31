@@ -7,8 +7,9 @@
 </p>
 
 Yes, Dev answers matching **Allow remote debugging?** prompts so local automation
-tools can connect without waiting for a manual click. It runs on Windows and
-macOS. Windows has a portable ZIP; macOS uses the Python source app.
+tools can connect without waiting for a manual click. It runs on Windows,
+macOS, and Linux (X11). Windows has a portable ZIP; macOS
+and Linux run from source.
 
 **[Download Windows x64 v1.6.3](https://github.com/dev-newb/yes-dev/releases/download/v1.6.3/YesDev-1.6.3-windows-x64.zip)**
 · [Release notes and checksums](https://github.com/dev-newb/yes-dev/releases/tag/v1.6.3)
@@ -52,6 +53,20 @@ Use **Settings…** for configuration. A signed macOS `.app` is not included.
 The recorded native tests used macOS 26 and Chrome 152–154. Version 1.6.0
 includes shared relay fixes tested on Windows; no new macOS native test run
 was performed. [macOS setup, permissions, and limits](docs/macos.md)
+
+## Start on Linux
+
+The Linux engine has an optional GTK 3 tray. It approves prompts through AT-SPI, and
+Chrome must be started with `--force-renderer-accessibility=basic`:
+
+```bash
+sudo apt install python3-pyatspi at-spi2-core python3-gi gir1.2-gtk-3.0
+python3 watcher_linux.py --tray
+```
+
+Omit `--tray` for headless use. Thanks to [@crimsonsunset](https://github.com/crimsonsunset)
+for the original [Linux engine](https://github.com/dev-newb/yes-dev/pull/20).
+[Linux setup, autostart, and limits](docs/linux.md)
 
 ## Main controls
 
@@ -162,7 +177,7 @@ focus, and held-connection limits are in the [macOS guide](docs/macos.md).
 
 ## More documentation
 
-- [Windows guide](docs/windows.md) and [macOS guide](docs/macos.md)
+- [Windows guide](docs/windows.md), [macOS guide](docs/macos.md), and [Linux guide](docs/linux.md)
 - [Windows held-connection relay](docs/windows-relay.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Architecture, process layout, and rendering](docs/architecture.md)

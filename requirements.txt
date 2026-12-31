@@ -2,6 +2,8 @@
 # installs only what your platform actually needs.
 pillow>=9.0
 
+# Linux: nothing from pip. watcher_linux.py needs python3-pyatspi from apt.
+
 # Windows: the tray. The UI Automation engine uses PowerShell.
 pystray>=0.19; sys_platform == "win32"
 
